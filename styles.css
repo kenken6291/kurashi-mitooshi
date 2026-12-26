@@ -167,8 +167,9 @@ line.zero { stroke: var(--ink); stroke-width: 1.5; }
 .lane { font-size: 12.5px; font-weight: 700; }
 .seg { font-size: 12px; }
 .ph-work { fill: #1f6462; } .ph-yakutei { fill: #6b9c99; } .ph-rehire { fill: #a9c8c5; } .ph-pension { fill: var(--sun); }
+.ph-job { fill: #9ccfae; }
 .seg.ph-work-t { fill: #fff; }
-.seg.ph-yakutei-t, .seg.ph-rehire-t, .seg.ph-pension-t, .seg.loan-t, .seg.edu-t { fill: var(--ink); }
+.seg.ph-yakutei-t, .seg.ph-rehire-t, .seg.ph-pension-t, .seg.ph-job-t, .seg.loan-t, .seg.edu-t { fill: var(--ink); }
 .edu { fill: #cfe0f6; } .edu-1 { fill: #a5c6ee; }
 rect.loan { fill: #f7cdb3; }
 .seg.edu { fill: var(--ink); }
@@ -209,6 +210,7 @@ td.txt { text-align: left; }
 .f-wide { grid-column: 1 / -1; }
 .sec-body h4:first-child { border: 0; padding: 0; margin-top: 0; }
 .row-card { border-left: 4px solid var(--tint); padding: .3rem 0 .3rem 1rem; margin: 0 0 1.2rem; }
+.job-when { font-weight: 700; color: var(--main-2); font-size: .92rem; }
 .mic-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: -.3rem 0 .8rem; }
 .mic-row.is-live .btn:not(:disabled) { background: var(--bad); border-color: var(--bad); color: #fff; }
 .mic-state { font-size: .86rem; font-weight: 700; color: var(--bad); }

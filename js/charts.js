@@ -136,7 +136,7 @@
     }
     var PH = { work: '現役', yakutei: '役職定年後', rehire: '再雇用', pension: '年金' };
     function person(p) {
-      return { name: p.label || '本人', segs: runs(function (i) { var q = Engine.personIncome(p, i).phase; return q === 'none' ? null : q; }).map(function (r) { return { from: r.from, to: r.to, cls: 'ph-' + r.k, text: PH[r.k] }; }) };
+      return { name: p.label || '本人', segs: runs(function (i) { var q = Engine.personIncome(p, i, plan); return q.phase === 'none' ? null : q.phase === 'job' ? 'job:' + q.jobName : q.phase; }).map(function (r) { var j = r.k.indexOf('job:') === 0; return { from: r.from, to: r.to, cls: j ? 'ph-job' : 'ph-' + r.k, text: j ? r.k.slice(4) : PH[r.k] }; }) };
     }
     lanes.push(person(plan.self));
     if (plan.spouseOn) lanes.push(person(plan.spouse));
@@ -151,7 +151,7 @@
       if (ls.length) lanes.push({ name: 'ローン', segs: ls.map(function (r) { return { from: r.from, to: r.to, cls: 'loan', text: '返済 ' + (r.to < n ? '〜' + (y0 + r.to - 1) + '年' : '') }; }) });
     }
     var marks = [];
-    rows.forEach(function (r, i) { if (r.event > 0 || (plan.housing.type === 'house' && r.repair > 0) || (plan.stages || []).some(function (s) { return Number(s.year) === r.year; })) marks.push(i); });
+    rows.forEach(function (r, i) { if (r.event > 0 || r.leave || (plan.housing.type === 'house' && r.repair > 0) || (plan.stages || []).some(function (s) { return Number(s.year) === r.year; })) marks.push(i); });
     if (marks.length) lanes.push({ name: '出来事', marks: marks });
 
     var lh = 30, h = lanes.length * lh + 6, body = '';

@@ -53,7 +53,7 @@
         return '<tr' + (r.asset < 0 ? ' class="is-minus"' : '') + '><th scope="row">' + r.year + '</th><td>' + r.age + (r.spouseAge !== null ? '／' + r.spouseAge : '') + '</td><td>' + UI.num(r.income) + '</td><td>' + UI.num(r.expense) + '</td>' + CATS.map(function (c) { return '<td>' + UI.num(r[c[0]]) + '</td>'; }).join('') + '<td>' + UI.num(r.net) + '</td><td>' + UI.num(r.asset) + '</td><td>' + UI.num(r.loanBalance) + '</td><td class="txt">' + esc(r.notes.join('、')) + '</td></tr>';
       }).join('') + '</tbody></table></div><p class="actions"><button type="button" class="btn btn-quiet" id="csv">表をCSVで保存する</button><button type="button" class="btn btn-quiet" id="print">印刷・PDFにする</button></p></section>';
 
-    h += '<section class="band assume"><h3>この計算の前提</h3><ul><li>1年単位の概算です。ローンは1月に返済開始、繰上返済は12月末、進学は入学する年にまとめて計上します。</li><li>手取りは税と社会保険料をまとめた目安の割合で計算します。扶養、各種控除、児童手当、授業料の支援、在職老齢年金、退職金の税は反映していません。</li><li>生活費・教育費・管理費・戸建ての修繕費は物価の上昇率に合わせて増やします。年収・年金・固定資産税・出来事の金額は増やしません。</li><li>金利の上がり方は仮の設定で、予測ではありません。結果は将来を保証するものではありません。</li></ul></section></div>';
+    h += '<section class="band assume"><h3>この計算の前提</h3><ul><li>1年単位の概算です。ローンは1月に返済開始、繰上返済は12月末、進学と途中からの働き方は、始まる年の1年分をまとめて計上します。</li><li>手取りは税と社会保険料をまとめた目安の割合で計算します。扶養、各種控除、児童手当、授業料の支援、在職老齢年金、退職金の税は反映していません。</li><li>生活費・教育費・管理費・戸建ての修繕費は物価の上昇率に合わせて増やします。年収・年金・固定資産税・出来事の金額は増やしません。</li><li>子どもの分の生活費は、始まりの年より後に生まれた子は誕生の年から加え、独立した年から引きます。結婚や住宅の援助は「そのほかの出来事」に入れてください。</li><li>金利の上がり方は仮の設定で、予測ではありません。結果は将来を保証するものではありません。</li></ul></section></div>';
     return h;
   };
 
@@ -128,6 +128,7 @@
     L.push('前提：貯蓄' + man(p.basic.savings) + '、生活費 月' + p.basic.livingMonthly + '万円（退職後' + p.basic.retiredLivingRate + '%）、運用' + p.basic.returnRate + '%、物価' + p.basic.inflation + '%。');
     [p.self].concat(p.spouseOn ? [p.spouse] : []).forEach(function (q) {
       L.push(q.label + '：' + q.age + '歳、年収' + man(q.salary) + '、昇給' + q.raise + '%' + (q.yakuteiOn ? '、' + q.yakuteiAge + '歳で役職定年（' + q.yakuteiCut + '%減）' : '') + '、' + q.retireAge + '歳定年、退職金' + man(q.retirementPay) + (q.rehireOn ? '、再雇用（' + q.rehireCut + '%減、' + q.rehireEndAge + '歳になるまで）' : '') + '、年金は65歳基準で年' + man(q.pensionAnnual) + 'を' + q.pensionStartAge + '歳から。');
+      Engine.jobPlan(q, p).forEach(function (x) { L.push('・' + q.label + 'の途中からの働き方「' + x.job.name + '」：' + x.from + '年から' + x.job.endAge + '歳になるまで、年収' + man(x.job.salary) + (x.job.keep ? '（それまでの仕事に加えて）' : '（それまでの仕事から変わる）') + (x.job.dependent ? '、扶養の範囲内' : '')); });
     });
     if (p.loan.on) {
       L.push('住宅ローン：' + man(p.loan.principal) + '、' + p.loan.years + '年、計算に使う金利は「' + a.name + '」。');
@@ -135,7 +136,7 @@
       res.sims.forEach(function (q) { L.push('・資産への影響「' + q.name + '」：' + PR.short(q)); });
       if (p.loan.prepay.length) L.push('繰上返済：' + p.loan.prepay.map(function (q) { return q.year + '年 ' + man(q.amount) + (q.type === 'term' ? '（期間短縮）' : '（返済額軽減）'); }).join('、'));
     }
-    p.children.forEach(function (c) { L.push(c.name + '：' + Engine.schoolEntryYear(c) + '年小学校入学。' + ['elem', 'junior', 'high', 'univ'].map(function (k) { return p.costs[c[k]] ? p.costs[c[k]].label : '進学なし'; }).join('→')); });
+    p.children.forEach(function (c) { L.push(c.name + '：' + Engine.schoolEntryYear(c) + '年小学校入学。' + ['elem', 'junior', 'high', 'univ'].map(function (k) { return p.costs[c[k]] ? p.costs[c[k]].label : '進学なし'; }).join('→') + (Engine.leaveYear(c, p.costs) ? '。' + Engine.leaveYear(c, p.costs) + '年に独立し、生活費が月' + c.livingMonthly + '万円減る' : '。独立の予定なし')); });
     L.push('期間合計：生活費' + man(s.totals.living) + '、教育費' + man(s.totals.education) + '（最大' + s.eduPeakYear + '年 ' + man(s.eduPeak) + '）、修繕費' + man(s.totals.repair) + '、ローン' + man(s.totals.loan) + '。');
     L.push('年ごと（年 年齢 収入 支出 収支 資産 出来事、万円）');
     a.rows.forEach(function (r) { L.push([r.year, r.age, UI.num(r.income), UI.num(r.expense), UI.num(r.net), UI.num(r.asset), r.notes.join('・')].join(' ')); });

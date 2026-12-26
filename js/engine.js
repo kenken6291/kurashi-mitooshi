@@ -50,7 +50,18 @@
       retireAge: 60, retirementPay: 1500,
       rehireOn: true, rehireCut: 40, rehireEndAge: 65,
       pensionStartAge: 65, pensionAnnual: 180,
-      corpPension: 0, corpStartAge: 65, corpYears: 10
+      corpPension: 0, corpStartAge: 65, corpYears: 10,
+      jobs: []                             // 途中からの働き方（パート、転職、離職など）
+    };
+  }
+  function defaultJob(kind, plan) {
+    var hasChild = plan.children.length > 0;
+    return {
+      name: kind === 'gap' ? '仕事をしていない' : 'パート', mode: hasChild && kind !== 'gap' ? 'child' : 'year',
+      child: 0, stage: 'high', year: Math.round(num(plan.basic.startYear)) + 1,
+      salary: kind === 'gap' ? 0 : 100, raise: 0, endAge: kind === 'gap' ? 99 : 65,
+      keep: false,                         // true＝それまでの仕事も続ける（副業など）
+      dependent: kind !== 'gap'            // 扶養の範囲内（税・社会保険料をほぼ引かない）
     };
   }
   function defaultChild(name, birthYear) {
@@ -60,7 +71,9 @@
       high: 'high_pub', univ: 'univ_pri_hum', grad: false,
       outside: 'average',                  // none / half / average / heavy
       lessonMonthly: 0, lessonFrom: 6, lessonTo: 12,
-      away: false, awayAnnual: 100
+      away: false, awayAnnual: 100,
+      livingMonthly: 4,                    // この子の分の生活費（万円/月）。独立すると家計から減る
+      leaveMode: 'school', leaveYear: birthYear + 23   // school＝最後の学校を出た年 / year＝年を指定 / none＝同居を続ける
     };
   }
   function defaultPlan(year) {
@@ -122,7 +135,12 @@
       return out;
     }
     var r = fill(d, p || {});
-    r.children = r.children.slice(0, 8).map(function (c) { return Object.assign(defaultChild('', y), c); });
+    r.children = r.children.slice(0, 8).map(function (c) { 
+      var d2 = defaultChild('', num(c.birthYear, y));
+      if (c.livingMonthly === undefined) d2.livingMonthly = 0;     // 以前の保存データは、入力するまで結果を変えない
+      return Object.assign(d2, c);
+    });
+    ['self', 'spouse'].forEach(function (k) { r[k].jobs = r[k].jobs.slice(0, 10).map(function (j) { return Object.assign(defaultJob('job', r), j); }); });
     r.loan.scenarios = r.loan.scenarios.slice(0, 5);
     if (!r.loan.scenarios.length) r.loan.scenarios = clone(d.loan.scenarios);
     r.basic.startYear = clamp(Math.round(num(r.basic.startYear, y)), 1980, 2100);
@@ -150,10 +168,29 @@
     return a < 65 ? 1 - (65 - a) * 12 * 0.004 : 1 + (a - 65) * 12 * 0.007;
   }
 
+  /* ---------- 途中からの働き方 ----------
+   * 子どもの進学に連動する開始年を西暦に直し、始まる順に並べる */
+  var STAGE_AT = { kinder: -3, elem: 0, junior: 6, high: 9, univ: 12 };
+  function jobStart(job, plan) {
+    if (job.mode !== 'child') return Math.round(num(job.year)) || null;
+    var c = plan.children[Math.round(num(job.child))];
+    return c && STAGE_AT[job.stage] !== undefined ? schoolEntryYear(c) + STAGE_AT[job.stage] : null;
+  }
+  function jobPlan(p, plan) {
+    var y0 = plan.basic.startYear, birth = y0 - num(p.age);
+    return (p.jobs || []).map(function (j) {
+      var from = jobStart(j, plan);
+      return { job: j, from: from, to: birth + num(j.endAge, 99) - 1 };          // to = 働く最後の年
+    }).filter(function (x) { return x.from !== null; }).sort(function (a, b) { return a.from - b.from; });
+  }
+
   /* ---------- 1人分の年間収入（万円・手取り） ---------- */
-  function personIncome(p, offset) {
+  function personIncome(p, offset, plan) {
     var age0 = num(p.age), age = age0 + offset;
     var retireAge = num(p.retireAge, 60);
+    var y0 = plan ? plan.basic.startYear : 0, year = y0 + offset, jobs = plan ? jobPlan(p, plan) : [];
+    var changed = jobs.filter(function (x) { return !x.job.keep; });
+    var leave = changed.length ? changed[0].from : Infinity;                       // 元の仕事を離れる年
     // 現役の年収（昇給 → 役職定年）
     function working(a) {
       var last = num(p.raiseEndAge, 99);
@@ -171,14 +208,31 @@
       gross = age0 >= retireAge ? num(p.salary) : working(retireAge - 1) * (1 - num(p.rehireCut) / 100);
       phase = 'rehire';
     }
-    var rate = num(p.netRate) > 0 ? num(p.netRate) / 100 : autoNetRate(gross);
+    if (year >= leave) { gross = 0; phase = 'none'; }
+    if (gross <= 0) phase = 'none';
+    var rate = num(p.netRate) > 0 ? num(p.netRate) / 100 : autoNetRate(gross), net = gross * rate;
+    // 切り替わる働き方は一番新しいもの1つ、副業などは重ねて足す
+    var now = changed.filter(function (x) { return x.from <= year; }).slice(-1).concat(jobs.filter(function (x) { return x.job.keep && x.from <= year; }));
+    var jobName = '', started = '';
+    now.forEach(function (x) {
+      if (x.from === year && offset > 0) started = x.job.name;
+      if (year > x.to) return;
+      var g = num(x.job.salary) * Math.pow(1 + num(x.job.raise) / 100, year - x.from);
+      if (g <= 0) return;
+      gross += g; net += g * (x.job.dependent ? 0.98 : autoNetRate(g));
+      if (phase === 'none') { phase = 'job'; jobName = x.job.name; }
+    });
+    // 退職金は定年の年。先に仕事を変えたときは、その年に受け取る
+    var main = num(p.salary) > 0 && age0 < retireAge && leave > y0;
+    var payAge = Math.min(retireAge, leave - y0 + age0);
     var pensionG = age >= clamp(num(p.pensionStartAge, 65), 60, 75) ? num(p.pensionAnnual) * pensionFactor(p.pensionStartAge) : 0;
     var corpG = age >= num(p.corpStartAge, 65) && age < num(p.corpStartAge, 65) + num(p.corpYears) ? num(p.corpPension) : 0;
     var pr = pensionNetRate(pensionG + corpG);
     if (phase === 'none' && pensionG > 0) phase = 'pension';
     return {
-      age: age, phase: phase, gross: gross, salary: gross * rate,
-      retirement: age === retireAge && age0 < retireAge ? num(p.retirementPay) : 0,
+      age: age, phase: phase, gross: gross, salary: net, jobName: jobName, started: started,
+      retirement: main && age === payAge ? num(p.retirementPay) : 0,
+      retired: main && age === retireAge && leave - y0 + age0 >= retireAge,
       pension: pensionG * pr, corp: corpG * pr
     };
   }
@@ -321,6 +375,24 @@
     return { cost: total, stage: stage, first: (g === 0 || g === 6 || g === 9 || (entry && key !== 'grad')) ? stage : '' };
   }
 
+  /* 独立する年（最後の学校を出た年の4月） */
+  function leaveYear(child, costs) {
+    if (child.leaveMode === 'none') return null;
+    if (child.leaveMode === 'year') return Math.round(num(child.leaveYear)) || null;
+    var y = schoolEntryYear(child) + 12;
+    if (child.univ !== 'none') {
+      y += num((costs[child.univ] || {}).years, 4);
+      if (child.grad && child.univ !== 'vocational') y += num((costs.grad || {}).years, 2);
+    }
+    return y;
+  }
+  /* 子どもによる生活費の増減（万円/月）。始まりの年にいる子の分は「毎月の生活費」に含まれている */
+  function childLiving(child, year, startYear, costs) {
+    var m = num(child.livingMonthly), born = Math.round(num(child.birthYear)), out = leaveYear(child, costs);
+    var here = year >= born && (out === null || year < out), counted = born <= startYear && (out === null || out > startYear);
+    return (here ? m : 0) - (counted ? m : 0);
+  }
+
   /* ---------- 修繕費（万円／年） ---------- */
   function repairCost(h, year, startYear, infl) {
     var total = 0, notes = [];
@@ -351,11 +423,12 @@
 
     for (var i = 0; i < n; i++) {
       var year = y0 + i, infl = Math.pow(1 + num(b.inflation) / 100, i);
-      var a = personIncome(plan.self, i), s = plan.spouseOn ? personIncome(plan.spouse, i) : null;
+      var a = personIncome(plan.self, i, plan), s = plan.spouseOn ? personIncome(plan.spouse, i, plan) : null;
       var notes = [];
       function phaseNote(p, now, who) {
-        if (now.age === num(p.yakuteiAge) && p.yakuteiOn && now.phase === 'yakutei' && i > 0) notes.push(who + ' 役職定年');
-        if (now.retirement > 0 || (now.age === num(p.retireAge) && i > 0)) notes.push(who + ' 定年' + (now.phase === 'rehire' ? '・再雇用' : ''));
+        if (now.age === num(p.yakuteiAge) && p.yakuteiOn && now.phase === 'yakutei' && i > 0 && num(p.yakuteiAge) < num(p.retireAge)) notes.push(who + ' 役職定年');
+        if (now.started) notes.push(who + ' ' + now.started);
+        if (now.retired && i > 0) notes.push(who + ' 定年' + (now.phase === 'rehire' ? '・再雇用' : ''));
         if (now.age === clamp(num(p.pensionStartAge, 65), 60, 75) && num(p.pensionAnnual) > 0) notes.push(who + ' 年金開始');
       }
       phaseNote(plan.self, a, plan.self.label || '本人');
@@ -375,12 +448,16 @@
       var ld = year - Math.round(num(plan.loan.startYear));
       row.other = plan.loan.on && ld >= 0 && ld < num(plan.loan.deductionYears) && row.loanBalance > 0 ? num(plan.loan.deduction) : 0;
 
-      row.education = 0; row.stages = [];
+      row.education = 0; row.stages = []; row.leave = false;
+      var kids = 0;
       plan.children.forEach(function (c) {
         var e = educationCost(c, year, plan.costs);
         row.education += e.cost * infl;
         if (e.stage) row.stages.push((c.name || '子') + ' ' + e.stage);
         if (e.first) notes.push((c.name || '子') + ' ' + e.first + '入学');
+        kids += childLiving(c, year, y0, plan.costs);
+        if (i > 0 && year === Math.round(num(c.birthYear))) notes.push((c.name || '子') + ' 誕生');
+        if (i > 0 && year === leaveYear(c, plan.costs)) { notes.push((c.name || '子') + ' 独立'); row.leave = true; }
       });
 
       var rp = repairCost(plan.housing, year, y0, infl);
@@ -388,7 +465,7 @@
       row.housing = num(plan.housing.taxAnnual) + (plan.housing.type === 'condo' ? num(plan.housing.managementMonthly) * 12 * infl : 0);
 
       var working = a.gross > 0 || (s && s.gross > 0);
-      row.living = num(b.livingMonthly) * 12 * infl * (working ? 1 : num(b.retiredLivingRate, 100) / 100);
+      row.living = Math.max(0, num(b.livingMonthly) + kids) * 12 * infl * (working ? 1 : num(b.retiredLivingRate, 100) / 100);
 
       row.event = 0;
       plan.events.forEach(function (ev) {
@@ -437,10 +514,10 @@
 
   root.Engine = {
     DEFAULT_COSTS: DEFAULT_COSTS, num: num, clone: clone, clamp: clamp,
-    defaultPlan: defaultPlan, defaultPerson: defaultPerson, defaultChild: defaultChild, normalize: normalize,
+    defaultPlan: defaultPlan, defaultPerson: defaultPerson, defaultChild: defaultChild, defaultJob: defaultJob, jobStart: jobStart, jobPlan: jobPlan, normalize: normalize,
     autoNetRate: autoNetRate, pensionFactor: pensionFactor, personIncome: personIncome,
     loanSchedule: loanSchedule, loanOptions: loanOptions, compareLoans: compareLoans, adoptedKey: adoptedKey,
-    schoolEntryYear: schoolEntryYear, educationCost: educationCost, repairCost: repairCost,
+    schoolEntryYear: schoolEntryYear, educationCost: educationCost, leaveYear: leaveYear, childLiving: childLiving, repairCost: repairCost,
     simulate: simulate, runAll: runAll
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Engine;

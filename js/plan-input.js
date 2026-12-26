@@ -37,14 +37,37 @@
   function del(list, i, label) { return '<button type="button" class="btn-text danger" data-del="' + list + '" data-i="' + i + '">' + (label || '削除する') + '</button>'; }
   function add(kind, label) { return '<button type="button" class="btn btn-quiet" data-add="' + kind + '">' + label + '</button>'; }
 
+  var STAGES = [['kinder', '幼稚園に入る年'], ['elem', '小学校に上がる年'], ['junior', '中学校に上がる年'], ['high', '高校に上がる年'], ['univ', '高校を出た年']];
+  function when(k, i) {
+    var p = P()[k], j = p.jobs[i], from = Engine.jobStart(j, P()), birth = P().basic.startYear - Engine.num(p.age);
+    if (from === null) return '始まる年が決まっていません。子どもか年を選んでください。';
+    var next = j.keep ? null : Engine.jobPlan(p, P()).filter(function (x) { return !x.job.keep && x.from > from; })[0];
+    var to = birth + Engine.num(j.endAge, 99) - 1; if (next) to = Math.min(to, next.from - 1);
+    if (to < from) return from + '年（' + (from - birth) + '歳）からですが、終わりの年齢が先に来るため計算に入りません。';
+    return from + '年（' + (from - birth) + '歳）から' + (to - birth >= 98 ? 'ずっと' : to + '年（' + (to - birth) + '歳）まで');
+  }
+  function jobs(k) {
+    var p = P()[k], kids = P().children;
+    return '<h4>途中からの働き方</h4><p class="help">パートを始めた、転職した、仕事を離れたなど。それまで働いていなければ「今の年収」を0にしてください。</p><div class="rows">' + p.jobs.map(function (j, i) {
+      var q = k + '.jobs.' + i;
+      return '<div class="row-card">' + grid(t(q + '.name', '内容', { max: 12 }) +
+        sel(q + '.mode', 'いつからを決める方法', [['child', '子どもの進学に合わせる'], ['year', '年を入れる']], { re: true }) +
+        (j.mode === 'child' ? (kids.length ? sel(q + '.child', 'どの子', kids.map(function (c, n) { return [n, c.name || '第' + (n + 1) + '子']; }), { t: 'num' }) + sel(q + '.stage', 'いつから', STAGES) : '<p class="help">先に「子どもの教育費と独立」で子どもを追加してください。</p>') : n(q + '.year', '始まる年', '年', { min: 1980, max: 2150 })) +
+        n(q + '.salary', '年収（額面）', '万円', { help: '月8万円なら96です。働いていない期間は0。' }) + n(q + '.raise', '毎年の昇給率', '%', { min: -20 }) + n(q + '.endAge', '何歳になるまで', '歳', { max: 110 }) +
+        sel(q + '.keep', 'それまでの仕事', [['false', '終わりにして、これに変わる'], ['true', '続けながら、これを足す']], { t: 'boolstr' }) +
+        chk(q + '.dependent', '扶養の範囲内で働く', { re: false, help: '税と社会保険料をほとんど引かず、手取り98%で計算します。' })) +
+        '<p class="job-when" data-when="' + k + ',' + i + '" role="status">' + esc(when(k, i)) + '</p>' + del(k + '.jobs', i) + '</div>';
+    }).join('') + '</div><p class="actions">' + (p.jobs.length < 10 ? add('job:' + k, 'パートなどの働き方を追加する') + add('gap:' + k, '働いていない期間を追加する') : '') + '</p>';
+  }
   function person(k, who) {
     var p = P()[k];
     return grid(t(k + '.label', '呼び名') + n(k + '.age', P().basic.startYear + '年に迎える年齢', '歳', { max: 100 }) +
         n(k + '.salary', '今の年収（額面）', '万円', { help: '源泉徴収票の「支払金額」にあたる額です。' }) +
         n(k + '.netRate', '手取りの割合', '%', { max: 100, ph: '自動 約' + Math.round(Engine.autoNetRate(Engine.num(p.salary)) * 100), help: '空欄なら年収に応じた目安で計算します。' })) +
+      jobs(k) +
       '<h4>昇給と役職定年</h4>' + grid(n(k + '.raise', '毎年の昇給率', '%', { min: -20 }) + n(k + '.raiseEndAge', '昇給が止まる年齢', '歳') +
         chk(k + '.yakuteiOn', '役職定年で年収が下がる') + (p.yakuteiOn ? n(k + '.yakuteiAge', '役職定年の年齢', '歳') + n(k + '.yakuteiCut', '下がる割合', '%', { max: 100 }) : '')) +
-      '<h4>定年と再雇用</h4>' + grid(n(k + '.retireAge', '定年の年齢', '歳') + n(k + '.retirementPay', '退職金（手取り）', '万円') +
+      '<h4>定年と再雇用</h4>' + grid(n(k + '.retireAge', '定年の年齢', '歳') + n(k + '.retirementPay', '退職金（手取り）', '万円', { help: '定年の年に受け取ります。途中で仕事を変えるときは、その年に受け取ります。なければ0。' }) +
         chk(k + '.rehireOn', '定年後も再雇用などで働く') + (p.rehireOn ? n(k + '.rehireCut', '定年直前より下がる割合', '%', { max: 100 }) + n(k + '.rehireEndAge', '何歳になるまで働くか', '歳', { help: '65と入れると、64歳までの収入になります。' }) : '')) +
       '<h4>年金</h4>' + grid(n(k + '.pensionAnnual', '65歳から受け取る公的年金', '万円/年', { help: 'ねんきん定期便・ねんきんネットの見込額です。' }) +
         n(k + '.pensionStartAge', '受け取り始める年齢', '歳', { min: 60, max: 75, help: '繰上げは1か月0.4%減、繰下げは0.7%増で計算します。' }) +
@@ -76,6 +99,13 @@
   function costOpts(prefix, extra) {
     return Object.keys(P().costs).filter(function (k) { return k.indexOf(prefix) === 0; }).map(function (k) { return [k, P().costs[k].label]; }).concat(extra || []);
   }
+  function living(i) {
+    var c = P().children[i], m = Engine.num(c.livingMonthly), out = Engine.leaveYear(c, P().costs), y0 = P().basic.startYear, s = [];
+    if (!m) return (out ? out + '年に独立します。' : '') + '生活費は変わりません。減る額を入れると計算に入ります。';
+    if (c.birthYear > y0) s.push(c.birthYear + '年（誕生）から月' + m + '万円増える');
+    if (out && out > y0) s.push(out + '年（独立）から月' + m + '万円減る');
+    return s.length ? '生活費は' + s.join('、') + '計算です。' : '期間中の生活費は変わりません。';
+  }
   function children() {
     return '<div class="rows">' + P().children.map(function (c, i) {
       var q = 'children.' + i;
@@ -87,6 +117,8 @@
         chk(q + '.nursery', '0〜2歳で保育園などを使う', { re: false }) + (c.univ !== 'none' && c.univ !== 'vocational' ? chk(q + '.grad', '大学院へ進む', { re: false }) : '') +
         (c.univ !== 'none' ? chk(q + '.away', '自宅を出て通う（仕送り）') + (c.away ? n(q + '.awayAnnual', '仕送り', '万円/年') : '') : '')) +
         '<h4>平均とは別にかける習い事など</h4>' + grid(n(q + '.lessonMonthly', '月額', '万円') + n(q + '.lessonFrom', '始める年齢', '歳') + n(q + '.lessonTo', '終える年齢', '歳')) +
+        '<h4>独立と生活費</h4>' + grid(sel(q + '.leaveMode', '家を出て独立する時期', [['school', '最後の学校を出た年'], ['year', '年を入れる'], ['none', '独立しない（同居を続ける）']], { re: true }) + (c.leaveMode === 'year' ? n(q + '.leaveYear', '独立する年', '年', { min: 1980, max: 2150 }) : '') +
+          n(q + '.livingMonthly', 'この子の分の生活費', '万円/月', { help: '食費・日用品・携帯代など。独立すると、この額が毎月の生活費から減ります。' })) + '<p class="job-when" data-living="' + i + '" role="status">' + esc(living(i)) + '</p>' +
         del('children', i, 'この子を削除する') + '</div>';
     }).join('') + '</div>' + (P().children.length < 8 ? add('child', '子どもを追加する') : '');
   }
@@ -118,16 +150,18 @@
     }).join('') + '</div>' + add('event', '出来事を追加する');
   }
 
+  function more(q) { return q.jobs.length ? '、途中から ' + q.jobs.map(function (j) { return j.name; }).join('・') : ''; }
+
   PI.html = function () {
     var p = P(), b = p.basic, L = p.loan;
     return '<div class="input-view">' +
       sec('basic', '基本と生活費', '貯蓄 ' + UI.man(b.savings) + '、生活費 月' + UI.man(b.livingMonthly, 1).replace('.0', ''), grid(t('title', 'みとおしの名前', { max: 60, wide: true }) + n('basic.startYear', '始まりの年', '年', { min: 1980, max: 2100 }) + n('basic.endAge', '本人が何歳になるまで見るか', '歳', { min: 50, max: 110 }) +
-        n('basic.savings', '今の貯蓄・運用資産', '万円') + n('basic.livingMonthly', '毎月の生活費', '万円', { help: 'ローン・教育費・修繕費・固定資産税は含めません。' }) + n('basic.retiredLivingRate', '仕事を終えた後の生活費', '%', { help: '今を100としたときの割合です。' }) +
+        n('basic.savings', '今の貯蓄・運用資産', '万円') + n('basic.livingMonthly', '毎月の生活費', '万円', { help: '始まりの年の家族全員の分です。ローン・教育費・修繕費・固定資産税は含めません。' }) + n('basic.retiredLivingRate', '仕事を終えた後の生活費', '%', { help: '今を100としたときの割合です。' }) +
         n('basic.returnRate', '貯蓄・運用の利回り', '%', { min: -20 }) + n('basic.inflation', '物価の上昇率', '%', { min: -10 }))) +
-      sec('self', '本人の収入', '年収 ' + UI.man(p.self.salary) + '、定年 ' + p.self.retireAge + '歳', person('self')) +
-      sec('spouse', '配偶者の収入', p.spouseOn ? '年収 ' + UI.man(p.spouse.salary) : '入れていません', chk('spouseOn', '配偶者を入れて計算する') + (p.spouseOn ? person('spouse') : '')) +
+      sec('self', '本人の収入', '年収 ' + UI.man(p.self.salary) + '、定年 ' + p.self.retireAge + '歳' + more(p.self), person('self')) +
+      sec('spouse', '配偶者の収入', p.spouseOn ? '年収 ' + UI.man(p.spouse.salary) + more(p.spouse) : '入れていません', chk('spouseOn', '配偶者を入れて計算する') + (p.spouseOn ? person('spouse') : '')) +
       sec('loan', '住宅ローン', L.on ? UI.man(L.principal) + '、' + L.years + '年' : '入れていません', loan()) +
-      sec('children', '子どもの教育費', p.children.length + '人', children()) +
+      sec('children', '子どもの教育費と独立', p.children.length + '人', children()) +
       sec('costs', '教育費の単価表', '金額を直せます', costTable()) +
       sec('housing', '建物の修繕と維持', { condo: 'マンション', house: '戸建て', none: '修繕費なし' }[p.housing.type], housing()) +
       sec('events', 'そのほかの出来事', p.events.length + '件', events()) +
@@ -139,24 +173,39 @@
     UI.$$('details.sec', root).forEach(function (d) { d.addEventListener('toggle', function () { open[d.dataset.sec] = d.open; }); });
     function read(el) {
       if (el.dataset.t === 'bool') return el.checked;
+      if (el.dataset.t === 'boolstr') return el.value === 'true';
       if (el.dataset.t === 'num') return el.value === '' ? '' : Number(el.value);
       return el.value;
     }
     root.addEventListener('input', function (e) {
       var el = e.target; if (!el.dataset.p || el.type === 'checkbox' || el.tagName === 'SELECT') return;
-      PI.set(P(), el.dataset.p, read(el)); App.changed();
+      PI.set(P(), el.dataset.p, read(el)); App.changed(); whens(root);
     });
     root.addEventListener('change', function (e) {
       var el = e.target; if (!el.dataset.p) return;
-      PI.set(P(), el.dataset.p, read(el)); App.changed();
+      PI.set(P(), el.dataset.p, read(el)); App.changed(); whens(root);
       if (el.dataset.re !== undefined || /\.every$/.test(el.dataset.p)) rerender(el.dataset.p);
     });
     root.addEventListener('click', function (e) {
       var a = e.target.closest('[data-add]'), d = e.target.closest('[data-del]');
+      if (d && d.dataset.del === 'children') dropChild(Number(d.dataset.i));
       if (d) { PI.get(P(), d.dataset.del).splice(Number(d.dataset.i), 1); if (d.dataset.del === 'loan.scenarios') P().loan.adoptScenario = Math.min(P().loan.adoptScenario, P().loan.scenarios.length - 1); App.changed(); rerender(); }
       if (a) { addItem(a.dataset.add); }
     });
   };
+  function whens(root) {
+    UI.$$('[data-when]', root).forEach(function (el) { var a = el.dataset.when.split(','); el.textContent = when(a[0], Number(a[1])); });
+    UI.$$('[data-living]', root).forEach(function (el) { el.textContent = living(Number(el.dataset.living)); });
+  }
+  /* 子どもを消したときは、その子に合わせた働き方を同じ年の指定に置き換える */
+  function dropChild(i) {
+    ['self', 'spouse'].forEach(function (k) {
+      P()[k].jobs.forEach(function (j) {
+        if (j.mode !== 'child') return;
+        if (j.child === i) { j.year = Engine.jobStart(j, P()); j.mode = 'year'; j.child = 0; } else if (j.child > i) j.child--;
+      });
+    });
+  }
   function rerender(focusPath) {
     var y = window.scrollY; App.renderTab();
     window.scrollTo(0, y);
@@ -164,6 +213,7 @@
   }
   function addItem(kind) {
     var p = P(), y = Math.max(p.basic.startYear, new Date().getFullYear()), list = null;
+    if (/^(job|gap):/.test(kind)) { var who = kind.slice(4); list = who + '.jobs'; p[who].jobs.push(Engine.defaultJob(kind.slice(0, 3), p)); }
     if (kind === 'scenario') { list = 'loan.scenarios'; p.loan.scenarios.push({ name: '別の上がり方', rise: 0.25, every: 2, max: 3 }); }
     if (kind === 'prepay') { list = 'loan.prepay'; p.loan.prepay.push({ year: y + 5, amount: 100, type: 'term' }); }
     if (kind === 'child') { list = 'children'; p.children.push(Engine.defaultChild('第' + (p.children.length + 1) + '子', y)); }
