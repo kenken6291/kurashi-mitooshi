@@ -151,7 +151,7 @@
       if (ls.length) lanes.push({ name: 'ローン', segs: ls.map(function (r) { return { from: r.from, to: r.to, cls: 'loan', text: '返済 ' + (r.to < n ? '〜' + (y0 + r.to - 1) + '年' : '') }; }) });
     }
     var marks = [];
-    rows.forEach(function (r, i) { if (r.event > 0 || r.leave || (plan.housing.type === 'house' && r.repair > 0) || (plan.stages || []).some(function (s) { return Number(s.year) === r.year; })) marks.push(i); });
+    rows.forEach(function (r, i) { if (r.event > 0 || r.leave || r.payoff > 0 || (plan.housing.type === 'house' && r.repair > 0) || (plan.stages || []).some(function (s) { return Number(s.year) === r.year; })) marks.push(i); });
     if (marks.length) lanes.push({ name: '出来事', marks: marks });
 
     var lh = 30, h = lanes.length * lh + 6, body = '';

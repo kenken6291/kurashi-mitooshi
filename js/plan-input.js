@@ -74,6 +74,24 @@
         n(k + '.corpPension', '企業年金・個人年金', '万円/年') + n(k + '.corpStartAge', '企業年金の開始年齢', '歳') + n(k + '.corpYears', '企業年金を受け取る年数', '年', { help: '終身なら50と入れてください。' }));
   }
 
+  function rates() {
+    var b = P().basic;
+    return '<h4>預金の利子・利回りが変わる年</h4><p class="help">預金の金利が上がったときなどに、何年から何％になったかを入れます。次に変わる年まで同じ利回りが続きます。</p><div class="rows">' + b.returnSteps.map(function (s, i) {
+      var q = 'basic.returnSteps.' + i;
+      return '<div class="row-card">' + grid(n(q + '.year', '変わる年', '年', { min: 1980, max: 2150 }) + n(q + '.rate', 'その年からの利回り（税引き後）', '%', { min: -20 })) + del('basic.returnSteps', i) + '</div>';
+    }).join('') + '</div>' + (b.returnSteps.length < 20 ? add('rate', '利回りが変わる年を追加する') : '') + '<p class="job-when" data-rates role="status">' + esc(rateText()) + '</p>';
+  }
+  function rateText() {
+    var b = P().basic, end = b.startYear + b.endAge - Engine.num(P().self.age), out = [], last = null;
+    for (var y = b.startYear; y <= end; y++) { var v = Engine.returnRateAt(b, y); if (v !== last) { out.push(y + '年から' + v + '%'); last = v; } }
+    return b.returnSteps.length ? out.join('、') : '';
+  }
+  function payoff() {
+    var p = P(), y = Engine.payoffYear(p); if (y === null) return '';
+    var sc = Engine.compareLoans(p).filter(function (l) { return l.key === Engine.adoptedKey(p); })[0].schedule, hit = sc.years.filter(function (x) { return x.payoff > 0; })[0];
+    if (!hit) return y + '年には返済中の残りがないため、一括返済は計算に入りません。年と返済期間を確認してください。';
+    return y + '年（' + (y - p.basic.startYear + Engine.num(p.self.age)) + '歳）の年末に、残りの約' + UI.man(hit.payoff / 10000) + 'をまとめて返します。';
+  }
   function loan() {
     var L = P().loan;
     var h = chk('loan.on', '住宅ローンを入れて計算する');
@@ -92,6 +110,8 @@
         var q = 'loan.prepay.' + i;
         return '<div class="row-card">' + grid(n(q + '.year', '返済する年（年末）', '年', { min: 1980, max: 2150 }) + n(q + '.amount', '金額', '万円') + sel(q + '.type', '効果', [['term', '期間を短くする'], ['payment', '毎月の額を減らす']])) + del('loan.prepay', i) + '</div>';
       }).join('') + '</div>' + add('prepay', '繰上返済を追加する') +
+      '<h4>残りの一括返済</h4>' + grid(sel('loan.payoffMode', '残りをまとめて返す時期', [['none', '一括返済しない'], ['retire', '本人の定年の年'], ['year', '年を入れる']], { re: true, help: '金額は、その時点の残高から自動で計算します。' }) + (L.payoffMode === 'year' ? n('loan.payoffYear', '一括返済する年（年末）', '年', { min: 1980, max: 2150 }) : '')) +
+      (L.payoffMode === 'none' ? '' : '<p class="job-when" data-payoff role="status">' + esc(payoff()) + '</p>') +
       '<h4>住宅ローン控除</h4>' + grid(n('loan.deduction', '戻ってくる税金の見込み', '万円/年', { help: '年末調整や確定申告の実績額を入れてください。' }) + n('loan.deductionYears', '返済開始から控除を受ける年数', '年'));
     return h;
   }
@@ -157,7 +177,7 @@
     return '<div class="input-view">' +
       sec('basic', '基本と生活費', '貯蓄 ' + UI.man(b.savings) + '、生活費 月' + UI.man(b.livingMonthly, 1).replace('.0', ''), grid(t('title', 'みとおしの名前', { max: 60, wide: true }) + n('basic.startYear', '始まりの年', '年', { min: 1980, max: 2100 }) + n('basic.endAge', '本人が何歳になるまで見るか', '歳', { min: 50, max: 110 }) +
         n('basic.savings', '今の貯蓄・運用資産', '万円') + n('basic.livingMonthly', '毎月の生活費', '万円', { help: '始まりの年の家族全員の分です。ローン・教育費・修繕費・固定資産税は含めません。' }) + n('basic.retiredLivingRate', '仕事を終えた後の生活費', '%', { help: '今を100としたときの割合です。' }) +
-        n('basic.returnRate', '貯蓄・運用の利回り', '%', { min: -20 }) + n('basic.inflation', '物価の上昇率', '%', { min: -10 }))) +
+        n('basic.returnRate', '預金・運用の利回り（始まりの年から）', '%', { min: -20, help: '貯蓄全体の平均で、税引き後の割合です。預金の利子は約20%が税金なので、0.2%なら0.16が目安です。' }) + n('basic.inflation', '物価の上昇率', '%', { min: -10 })) + rates()) +
       sec('self', '本人の収入', '年収 ' + UI.man(p.self.salary) + '、定年 ' + p.self.retireAge + '歳' + more(p.self), person('self')) +
       sec('spouse', '配偶者の収入', p.spouseOn ? '年収 ' + UI.man(p.spouse.salary) + more(p.spouse) : '入れていません', chk('spouseOn', '配偶者を入れて計算する') + (p.spouseOn ? person('spouse') : '')) +
       sec('loan', '住宅ローン', L.on ? UI.man(L.principal) + '、' + L.years + '年' : '入れていません', loan()) +
@@ -195,6 +215,8 @@
   };
   function whens(root) {
     UI.$$('[data-when]', root).forEach(function (el) { var a = el.dataset.when.split(','); el.textContent = when(a[0], Number(a[1])); });
+    UI.$$('[data-rates]', root).forEach(function (el) { el.textContent = rateText(); });
+    UI.$$('[data-payoff]', root).forEach(function (el) { el.textContent = payoff(); });
     UI.$$('[data-living]', root).forEach(function (el) { el.textContent = living(Number(el.dataset.living)); });
   }
   /* 子どもを消したときは、その子に合わせた働き方を同じ年の指定に置き換える */
@@ -207,6 +229,7 @@
     });
   }
   function rerender(focusPath) {
+    UI.$$('details.sec').forEach(function (d) { open[d.dataset.sec] = d.open; });   // 開閉の状態を描き直す直前に控える
     var y = window.scrollY; App.renderTab();
     window.scrollTo(0, y);
     var el = focusPath && UI.$('[data-p="' + focusPath + '"]'); if (el) el.focus({ preventScroll: true });
@@ -214,6 +237,10 @@
   function addItem(kind) {
     var p = P(), y = Math.max(p.basic.startYear, new Date().getFullYear()), list = null;
     if (/^(job|gap):/.test(kind)) { var who = kind.slice(4); list = who + '.jobs'; p[who].jobs.push(Engine.defaultJob(kind.slice(0, 3), p)); }
+    if (kind === 'rate') {
+      list = 'basic.returnSteps'; var st = p.basic.returnSteps, prev = st[st.length - 1];
+      st.push({ year: prev ? Engine.num(prev.year) + 1 : p.basic.startYear < 2023 ? 2023 : y + 1, rate: prev ? prev.rate : p.basic.returnRate });
+    }
     if (kind === 'scenario') { list = 'loan.scenarios'; p.loan.scenarios.push({ name: '別の上がり方', rise: 0.25, every: 2, max: 3 }); }
     if (kind === 'prepay') { list = 'loan.prepay'; p.loan.prepay.push({ year: y + 5, amount: 100, type: 'term' }); }
     if (kind === 'child') { list = 'children'; p.children.push(Engine.defaultChild('第' + (p.children.length + 1) + '子', y)); }

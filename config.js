@@ -24,7 +24,7 @@
 
   window.APP_CONFIG = Object.freeze({
     APP_NAME: '住まいとくらし みとおし帳',
-    VERSION: 'v1.0.2',
+    VERSION: 'v1.0.3',
     ENV: name,
     GAS_URL: ENVIRONMENTS[name].GAS_URL,
     // 写真を送る前に縮小する長辺（px）と画質

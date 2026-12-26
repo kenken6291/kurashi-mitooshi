@@ -84,7 +84,8 @@
     return {
       schema: 1,
       title: 'わが家のみとおし',
-      basic: { startYear: y, endAge: 90, savings: 1000, returnRate: 0.5, inflation: 1.0,
+      basic: { startYear: y, endAge: 90, savings: 1000, returnRate: 0.5, returnSteps: [], inflation: 1.0,   // returnSteps：利回りが変わる年 {year, rate}
+              
                livingMonthly: 24, retiredLivingRate: 80 },
       self: defaultPerson('本人', 40),
       spouseOn: true,
@@ -99,6 +100,7 @@
           { name: '大きく上昇',       rise: 0.5,  every: 3, max: 4.0 }
         ],
         prepay: [],
+        payoffMode: 'none', payoffYear: y + 20,   // 残金の一括返済： none / retire＝本人の定年の年 / year＝年を指定
         deduction: 0, deductionYears: 0
       },
       children: [defaultChild('第1子', y - 6)],
@@ -263,7 +265,7 @@
 
     for (var yi = 0; yi * 12 < N && (B > 0.5 || unpaid > 0.5); yi++) {
       var rate = Math.max(0, opt.rateAt(yi)), r = rate / 1200;
-      var rec = { year: y0 + yi, rate: rate, paid: 0, interest: 0, prepay: 0, balance: 0, monthly: 0 };
+      var rec = { year: y0 + yi, rate: rate, paid: 0, interest: 0, prepay: 0, payoff: 0, balance: 0, monthly: 0 };
       for (var m = 0; m < 12; m++) {
         var t = yi * 12 + m;
         if (t >= end || (B <= 0.5 && unpaid <= 0.5)) break;
@@ -303,6 +305,7 @@
         if (a <= 0) return;
         var u2 = Math.min(unpaid, a); unpaid -= u2; B -= a - u2;
         rec.prepay += a;
+        if (q.payoff) rec.payoff = a;
         var done = (yi + 1) * 12, rest = end - done;
         if (B <= 0.5 || rest <= 0) return;
         if (q.type === 'payment') {
@@ -334,9 +337,18 @@
     });
     return list;
   }
+  /* 残りをまとめて返す年（その年の12月末に実行） */
+  function payoffYear(plan) {
+    var L = plan.loan;
+    if (L.payoffMode === 'retire') return plan.basic.startYear + Math.round(num(plan.self.retireAge, 60)) - Math.round(num(plan.self.age));
+    if (L.payoffMode === 'year') return Math.round(num(L.payoffYear)) || null;
+    return null;
+  }
   function compareLoans(plan) {
+    var py = payoffYear(plan), loan = plan.loan;
+    if (py !== null) loan = Object.assign({}, loan, { prepay: (loan.prepay || []).concat([{ year: py, amount: 1e9, type: 'term', payoff: true }]) });
     return loanOptions(plan.loan).map(function (o) {
-      return { key: o.key, name: o.name, kind: o.kind, schedule: loanSchedule(plan.loan, o) };
+      return { key: o.key, name: o.name, kind: o.kind, schedule: loanSchedule(loan, o) };
     });
   }
   function adoptedKey(plan) {
@@ -411,6 +423,16 @@
     return { cost: total, notes: notes };
   }
 
+  /* その年の利回り（%）。変わる年の指定があれば、一番新しいものを使う */
+  function returnRateAt(basic, year) {
+    var best = null;
+    (basic.returnSteps || []).forEach(function (s) {
+      var y = Math.round(num(s.year));
+      if (y && y <= year && (!best || y >= best.year)) best = { year: y, rate: num(s.rate) };
+    });
+    return best ? best.rate : num(basic.returnRate);
+  }
+
   /* ---------- 統合シミュレーション ---------- */
   function simulate(plan, loanKey, cached) {
     var b = plan.basic, y0 = b.startYear, key = loanKey || adoptedKey(plan);
@@ -444,7 +466,9 @@
       row.loanMonthly = ln ? ln.monthly / MAN : 0;
       row.loanBalance = ln ? ln.balance / MAN : 0;
       row.rate = ln ? ln.rate : null;
-      if (ln && ln.prepay > 0) notes.push('繰上返済');
+      if (ln && ln.prepay - ln.payoff > 0.5) notes.push('繰上返済');
+      if (ln && ln.payoff > 0) notes.push('住宅ローン一括返済');
+      row.payoff = ln ? ln.payoff / MAN : 0;
       var ld = year - Math.round(num(plan.loan.startYear));
       row.other = plan.loan.on && ld >= 0 && ld < num(plan.loan.deductionYears) && row.loanBalance > 0 ? num(plan.loan.deduction) : 0;
 
@@ -479,7 +503,9 @@
       row.income = row.salary + row.retirement + row.pension + row.other;
       row.expense = row.living + row.loan + row.education + row.repair + row.housing + row.event;
       row.net = row.income - row.expense;
-      asset = asset + (asset > 0 ? asset * num(b.returnRate) / 100 : 0) + row.net;
+      row.returnRate = returnRateAt(b, year);
+      row.interest = asset > 0 ? asset * row.returnRate / 100 : 0;      // 前の年末の残高にかかる利子・運用益
+      asset = asset + row.interest + row.net;
       row.asset = asset;
       row.notes = notes;
       rows.push(row);
@@ -488,7 +514,7 @@
   }
 
   function summarize(plan, rows) {
-    var min = rows[0], peak = rows[0], short = null, sum = { education: 0, repair: 0, loan: 0, living: 0, housing: 0, event: 0, income: 0 };
+    var min = rows[0], peak = rows[0], short = null, sum = { education: 0, repair: 0, loan: 0, living: 0, housing: 0, event: 0, income: 0, interest: 0 };
     rows.forEach(function (r) {
       if (r.asset < min.asset) min = r;
       if (r.education > peak.education) peak = r;
@@ -516,7 +542,7 @@
     DEFAULT_COSTS: DEFAULT_COSTS, num: num, clone: clone, clamp: clamp,
     defaultPlan: defaultPlan, defaultPerson: defaultPerson, defaultChild: defaultChild, defaultJob: defaultJob, jobStart: jobStart, jobPlan: jobPlan, normalize: normalize,
     autoNetRate: autoNetRate, pensionFactor: pensionFactor, personIncome: personIncome,
-    loanSchedule: loanSchedule, loanOptions: loanOptions, compareLoans: compareLoans, adoptedKey: adoptedKey,
+    loanSchedule: loanSchedule, loanOptions: loanOptions, compareLoans: compareLoans, payoffYear: payoffYear, returnRateAt: returnRateAt, adoptedKey: adoptedKey,
     schoolEntryYear: schoolEntryYear, educationCost: educationCost, leaveYear: leaveYear, childLiving: childLiving, repairCost: repairCost,
     simulate: simulate, runAll: runAll
   };
