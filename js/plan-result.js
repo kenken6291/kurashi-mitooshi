@@ -4,6 +4,9 @@
   var esc = UI.esc, man = UI.man, PR = window.PlanResult = {};
   var CATS = [['living', '生活費'], ['loan', '住宅ローン'], ['education', '教育費'], ['repair', '修繕費'], ['housing', '管理費・固定資産税'], ['event', 'そのほかの出来事']];
   var INK = '#12302f';
+  /* 折れ線グラフに出せる項目。色は上の棒グラフとそろえる */
+  var LINES = [['income', '収入', INK], ['expense', '支出', '#6a4ce2']].concat(CATS.map(function (c, i) { return [c[0], c[1], Charts.COLORS[i]]; }), [['net', '収支', '#ec4647']]);
+  var shownLines = { income: true, expense: true, living: true, loan: true, education: true };
 
   PR.verdict = function (sim) {
     var s = sim.summary;
@@ -42,7 +45,10 @@
         }).join('') + '</tbody></table></div><h4>毎月の返済額</h4><div id="c-loan"></div>' + prepayNote(plan, res) + '</section>';
     }
 
-    h += '<section class="band"><h3>年ごとの一覧</h3><p class="help">単位は万円です。</p><div class="table-wrap table-tall"><table class="year-table"><thead><tr><th scope="col">年</th><th scope="col">年齢</th><th scope="col">収入</th><th scope="col">支出</th>' + CATS.map(function (c) { return '<th scope="col">' + c[1] + '</th>'; }).join('') + '<th scope="col">収支</th><th scope="col">資産</th><th scope="col">ローン残高</th><th scope="col">出来事</th></tr></thead><tbody>' +
+    h += '<section class="band"><h3>年ごとの一覧</h3><p class="help">単位は万円です。グラフをなぞるか押すと、その年の金額が出ます。</p>' +
+      '<h4>収入と支出の折れ線グラフ</h4><fieldset class="line-pick"><legend>表示する項目</legend>' + LINES.map(function (l) { return '<label><input type="checkbox" data-line="' + l[0] + '"' + (shownLines[l[0]] ? ' checked' : '') + '><span class="key key-line" style="background:' + l[2] + '"></span>' + l[1] + '</label>'; }).join('') + '</fieldset><div id="c-items"></div>' +
+      '<h4>資産とローン残高の折れ線グラフ</h4><div id="c-stock"></div>' + Charts.legend([{ name: '資産', color: Charts.COLORS[2], line: true }].concat(plan.loan.on ? [{ name: 'ローン残高', color: Charts.COLORS[1], line: true }] : [])) +
+      '<h4>表</h4><div class="table-wrap table-tall"><table class="year-table"><thead><tr><th scope="col">年</th><th scope="col">年齢</th><th scope="col">収入</th><th scope="col">支出</th>' + CATS.map(function (c) { return '<th scope="col">' + c[1] + '</th>'; }).join('') + '<th scope="col">収支</th><th scope="col">資産</th><th scope="col">ローン残高</th><th scope="col">出来事</th></tr></thead><tbody>' +
       a.rows.map(function (r) {
         return '<tr' + (r.asset < 0 ? ' class="is-minus"' : '') + '><th scope="row">' + r.year + '</th><td>' + r.age + (r.spouseAge !== null ? '／' + r.spouseAge : '') + '</td><td>' + UI.num(r.income) + '</td><td>' + UI.num(r.expense) + '</td>' + CATS.map(function (c) { return '<td>' + UI.num(r[c[0]]) + '</td>'; }).join('') + '<td>' + UI.num(r.net) + '</td><td>' + UI.num(r.asset) + '</td><td>' + UI.num(r.loanBalance) + '</td><td class="txt">' + esc(r.notes.join('、')) + '</td></tr>';
       }).join('') + '</tbody></table></div><p class="actions"><button type="button" class="btn btn-quiet" id="csv">表をCSVで保存する</button><button type="button" class="btn btn-quiet" id="print">印刷・PDFにする</button></p></section>';
@@ -69,6 +75,10 @@
     Charts.stack($('#c-flow'), { years: years, ages: ages, notes: notes, label: '年ごとの収入と支出。左右の矢印キーで年を選べます',
       line: { name: '手取り収入', color: INK, values: a.rows.map(function (r) { return r.income; }) },
       series: CATS.map(function (c, i) { return { name: c[1], color: Charts.COLORS[i], values: a.rows.map(function (r) { return r[c[0]]; }) }; }) });
+    drawItems(a);
+    function col(k) { return a.rows.map(function (r) { return r[k]; }); }
+    Charts.line($('#c-stock'), { years: years, ages: ages, notes: notes, unit: '万円', height: 260, label: '資産とローン残高の推移。左右の矢印キーで年を選べます', fmt: man,
+      series: [{ name: '資産', color: Charts.COLORS[2], strong: true, values: col('asset') }].concat(plan.loan.on ? [{ name: 'ローン残高', color: Charts.COLORS[1], values: col('loanBalance') }] : []) });
     if ($('#c-loan')) {
       var n = Math.max.apply(null, res.loans.map(function (l) { return l.schedule.years.length; })), ly = [];
       for (var i = 0; i < n; i++) ly.push(res.loans[0].schedule.years[0].year + i);
@@ -77,8 +87,16 @@
     }
   };
 
+  function drawItems(a) {
+    var on = LINES.filter(function (l) { return shownLines[l[0]]; }), box = UI.$('#c-items');
+    if (!on.length) { box.innerHTML = '<p class="empty">表示する項目を選んでください。</p>'; return; }
+    Charts.line(box, { years: a.rows.map(function (r) { return r.year; }), ages: a.rows.map(function (r) { return r.age; }), notes: a.rows.map(function (r) { return r.notes; }), unit: '万円', height: 340, label: '選んだ項目の年ごとの推移。左右の矢印キーで年を選べます', fmt: man,
+      series: on.map(function (l) { return { name: l[1], color: l[2], strong: l[0] === 'income' || l[0] === 'expense', values: a.rows.map(function (r) { return r[l[0]]; }) }; }) });
+  }
+
   PR.bind = function (root, plan, res) {
     PR.draw(plan, res);
+    UI.$$('[data-line]', root).forEach(function (c) { c.addEventListener('change', function () { shownLines[c.dataset.line] = c.checked; drawItems(res.adopted); }); });
     UI.$('#csv', root).addEventListener('click', function () { UI.download((plan.title || 'みとおし') + '.csv', 'text/csv', PR.csv(res.adopted)); });
     UI.$('#print', root).addEventListener('click', function () { window.print(); });
     var sp = UI.$('#speak-result', root);
