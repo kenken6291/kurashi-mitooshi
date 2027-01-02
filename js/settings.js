@@ -8,7 +8,7 @@
   Settings.show = function () {
     var u = App.user;
     $('#main').innerHTML = '<div class="page"><h1>設定</h1>' +
-      '<section class="band"><h2>AIのモードと思考レベル</h2><p class="help">「詳細な分析」と「コードと複雑な作業」は、有料のAPIキーが必要です。使えないときは自動でヘリウムが答えます。</p><div id="picker">' + Assist.pickerHtml() + '</div>' +
+      '<section class="band"><h2>AIのモードと思考レベル</h2><p class="help">ふだんは「日々の暮らしをサポート」で十分です。</p><div id="picker">' + Assist.pickerHtml() + '</div>' +
       '<div class="field"><label for="voice">読み上げの声</label><select id="voice">' + VOICES.map(function (v) { return '<option value="' + v[0] + '"' + (u.settings.voice === v[0] ? ' selected' : '') + '>' + v[1] + '（' + v[0] + '）</option>'; }).join('') + '</select></div><button type="button" class="btn btn-quiet" id="voice-test">この声を聞いてみる</button></section>' +
       '<section class="band" id="pw-sec"><h2>パスワード変更</h2>' + Auth.passwordForm(false) + '</section>' +
       '<section class="band"><h2>ニックネーム</h2><form id="f-nick"><div class="field"><label for="nick">共有した相手に表示されます</label><input id="nick" maxlength="30" required value="' + esc(u.nickname) + '"></div><button class="btn btn-quiet">ニックネームを変える</button></form></section>' +

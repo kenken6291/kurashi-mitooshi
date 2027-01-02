@@ -109,17 +109,13 @@
   /* ---------- モードと思考レベル ---------- */
   Assist.MODES = [
     ['auto', '自動モード', 'ユーザーのニーズに適応'],
-    ['daily', '日々の暮らしをサポート（New）', 'ヘリウム'],
-    ['deep', '詳細な分析', 'Neon'],
-    ['code', 'コードと複雑な作業', 'Carbon']
+    ['daily', '日々の暮らしをサポート（New）', 'ヘリウム']
   ];
   Assist.LEVELS = [['low', '低', '高速かつ効率的'], ['standard', '標準', 'バランスを取って詳しく'], ['high', '高', '徹底的に詳しく']];
-  var LOCK = '<svg class="lock" viewBox="0 0 20 20" role="img" aria-label="鍵付き"><rect x="4" y="9" width="12" height="8" rx="1.5"/><path d="M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9"/></svg>';
   Assist.pickerHtml = function () {
     var s = App.user.settings;
     return '<fieldset class="pick"><legend>モード</legend>' + Assist.MODES.map(function (m) {
-      var locked = m[0] === 'code' && !App.user.carbonAllowed;
-      return '<label class="opt"><input type="radio" name="mode" value="' + m[0] + '"' + (s.mode === m[0] ? ' checked' : '') + (locked ? ' disabled' : '') + '><span><b>' + m[1] + (m[0] === 'code' ? LOCK : '') + '</b><small>' + m[2] + (locked ? '（管理者が許可すると選べます）' : '') + '</small></span></label>';
+      return '<label class="opt"><input type="radio" name="mode" value="' + m[0] + '"' + (s.mode === m[0] ? ' checked' : '') + '><span><b>' + m[1] + '</b><small>' + m[2] + '</small></span></label>';
     }).join('') + '</fieldset><fieldset class="pick"><legend>思考レベル</legend>' + Assist.LEVELS.map(function (l) {
       return '<label class="opt"><input type="radio" name="level" value="' + l[0] + '"' + (s.level === l[0] ? ' checked' : '') + '><span><b>' + l[1] + '</b><small>' + l[2] + '</small></span></label>';
     }).join('') + '</fieldset>';
@@ -136,7 +132,7 @@
   };
   function current() {
     var s = App.user.settings;
-    return Assist.MODES.filter(function (m) { return m[0] === s.mode; })[0][1].replace('（New）', '') + '、思考レベル ' + Assist.LEVELS.filter(function (l) { return l[0] === s.level; })[0][1];
+    return (Assist.MODES.filter(function (m) { return m[0] === s.mode; })[0] || Assist.MODES[1])[1].replace('（New）', '') + '、思考レベル ' + Assist.LEVELS.filter(function (l) { return l[0] === s.level; })[0][1];
   }
 
   /* ---------- 相談 ---------- */
